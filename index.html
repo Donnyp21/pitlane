@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PitLane — plain-English Solana wallet health check</title>
+<style>
+  :root{
+    --bg:#0b0e14; --card:#141a26; --card2:#1a2233; --line:#26314a;
+    --text:#e8edf7; --muted:#9aa7c2; --accent:#ffb020; --good:#3ddc84;
+    --warn:#ffb020; --bad:#ff5c5c; --link:#6cb2ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5}
+  main{max-width:760px;margin:0 auto;padding:24px 16px 64px}
+  h1{font-size:2.2rem;margin:8px 0 2px;letter-spacing:-.02em}
+  h1 .flag{color:var(--accent)}
+  .tag{color:var(--muted);margin:0 0 24px;font-size:1.05rem}
+  .search{display:flex;gap:8px;flex-wrap:wrap}
+  input{flex:1;min-width:240px;padding:14px 16px;border-radius:12px;border:1px solid var(--line);
+    background:var(--card);color:var(--text);font-size:1rem;font-family:ui-monospace,monospace}
+  button{padding:14px 20px;border-radius:12px;border:0;background:var(--accent);
+    color:#1a1200;font-weight:700;font-size:1rem;cursor:pointer}
+  button:disabled{opacity:.55;cursor:wait}
+  .demos{margin:14px 0 4px;color:var(--muted);font-size:.95rem}
+  .demos button{background:var(--card2);color:var(--text);border:1px solid var(--line);
+    padding:8px 14px;font-weight:600;font-size:.9rem;margin:4px 4px 0 0}
+  .note{color:var(--muted);font-size:.88rem;margin-top:10px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:16px;
+    padding:20px;margin-top:18px}
+  .card h2{margin:0 0 6px;font-size:1.15rem}
+  .card .sub{color:var(--muted);font-size:.92rem;margin:0 0 12px}
+  .scorewrap{display:flex;align-items:center;gap:22px;flex-wrap:wrap}
+  .score{font-size:4.2rem;font-weight:800;line-height:1}
+  .score small{font-size:1.2rem;color:var(--muted);font-weight:600}
+  .verdict{font-size:1.25rem;font-weight:700}
+  .addr{font-family:ui-monospace,monospace;font-size:.85rem;color:var(--muted);
+    word-break:break-all}
+  .big{font-size:1.9rem;font-weight:800}
+  ul{margin:8px 0;padding-left:20px}
+  li{margin:6px 0}
+  .row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;
+    border-top:1px solid var(--line)}
+  .row:first-of-type{border-top:0}
+  .muted{color:var(--muted)} .good{color:var(--good)} .warn{color:var(--warn)}
+  .bad{color:var(--bad)}
+  .error{background:#2a1416;border:1px solid #5c2328;border-radius:16px;
+    padding:18px 20px;margin-top:18px}
+  .loading{color:var(--muted);margin-top:22px;font-size:1.05rem}
+  a{color:var(--link)}
+  footer{color:var(--muted);font-size:.88rem;margin-top:36px}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:.8rem;
+    font-weight:700;background:var(--card2);border:1px solid var(--line)}
+</style>
+</head>
+<body>
+<main>
+  <h1><span class="flag">🏁</span> PitLane</h1>
+  <p class="tag">Paste any Solana wallet address. Get a health check in plain English —
+  no jargon, no wallet connect, nothing to sign.</p>
+
+  <form class="search" id="form">
+    <input id="addr" placeholder="Solana address, e.g. 9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"
+      autocomplete="off" spellcheck="false" aria-label="Solana wallet address">
+    <button id="go" type="submit">Check wallet</button>
+  </form>
+  <div class="demos">No wallet handy? Try a demo:
+    <div>
+      <button type="button" data-demo="9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM">Busy exchange wallet</button>
+      <button type="button" data-demo="vines1vzrYbzLMRdu58ou5XTby4qAqVRLmqo36NKPTg">Small quiet wallet</button>
+      <button type="button" data-demo="JAGuXvTc2B2AW7bujg8eswiGXePpG39X52qdYJdpE9HY">Fresh empty wallet</button>
+    </div>
+  </div>
+  <p class="note">Read-only public data from Solana's public RPC. PitLane never asks for
+  your keys and cannot move funds — it only reads what the whole world can already see.</p>
+
+  <div id="out" aria-live="polite"></div>
+
+  <footer>Built for the Superteam Vietnam Build Station Winter Challenge.
+  v0 — honest limits in the README.</footer>
+</main>
+
+<script>
+"use strict";
+const ENDPOINTS = [
+  "https://api.mainnet-beta.solana.com",
+  "https://solana-rpc.publicnode.com"
+];
+const LAMPORTS = 1e9;
+const KNOWN_MINTS = {
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": "USDC (digital dollars)",
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB": "USDT (digital dollars)",
+  "So11111111111111111111111111111111111111112": "Wrapped SOL",
+  "mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So": "mSOL (staked SOL receipt)",
+  "J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn": "JitoSOL (staked SOL receipt)",
+  "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263": "BONK (meme coin)",
+  "JUPyiwrYJFskUPiHa7hkeR8VUtASjSYbKedZNsDvCN": "JUP (Jupiter token)"
+};
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c =>
+  ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function isValidAddress(a){
+  // Solana addresses are base58, 32-44 chars, no 0 O I l.
+  return /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a);
+}
+
+async function rpc(method, params){
+  let lastErr = null;
+  for (const url of ENDPOINTS){
+    try{
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {"content-type": "application/json"},
+        body: JSON.stringify({jsonrpc:"2.0", id:1, method, params})
+      });
+      if (res.status === 429){ lastErr = new Error("rate-limited"); continue; }
+      if (!res.ok){ lastErr = new Error("HTTP " + res.status); continue; }
+      const body = await res.json();
+      if (body.error){ lastErr = new Error(body.error.message || "RPC error"); continue; }
+      return body.result;
+    }catch(e){ lastErr = e; }
+  }
+  throw lastErr || new Error("network error");
+}
+
+function fmtSol(lamports){
+  const sol = lamports / LAMPORTS;
+  if (sol === 0) return "0 SOL";
+  if (sol < 0.001) return sol.toFixed(6) + " SOL";
+  if (sol < 1) return sol.toFixed(4) + " SOL";
+  return sol.toLocaleString("en-US",{maximumFractionDigits:3}) + " SOL";
+}
+function ago(ts){
+  if (!ts) return "unknown";
+  const s = Math.max(0, Math.floor(Date.now()/1000) - ts);
+  if (s < 3600) return Math.max(1, Math.floor(s/60)) + " minutes ago";
+  if (s < 86400) return Math.floor(s/3600) + " hours ago";
+  if (s < 86400*30) return Math.floor(s/86400) + " days ago";
+  if (s < 86400*365) return Math.floor(s/(86400*30)) + " months ago";
+  return (s/(86400*365)).toFixed(1) + " years ago";
+}
+function humanBalance(lamports){
+  const sol = lamports / LAMPORTS;
+  if (sol === 0) return "This wallet is empty. It holds no SOL at all — like a bank account with a zero balance.";
+  if (sol < 0.01) return "Just dust: less than a hundredth of one SOL. Enough for a few network fees, not much else.";
+  if (sol < 1) return "A small amount — under 1 SOL. Fine for paying network fees and small experiments.";
+  if (sol < 100) return "A healthy everyday amount of SOL.";
+  if (sol < 10000) return "A serious stack of SOL — this is not pocket change.";
+  return "An enormous balance. Wallets like this usually belong to an exchange or a big protocol, not a person.";
+}
+
+function scoreWallet({lamports, tokens, sigs}){
+  let score = 50; const reasons = [];
+  const sol = lamports / LAMPORTS;
+  if (sol > 0){ score += 15; reasons.push(["good","It holds SOL, so it can pay network fees and actually do things."]); }
+  else { score -= 25; reasons.push(["bad","No SOL means it cannot pay network fees — every action would fail."]); }
+  if (sol >= 0.05){ score += 5; reasons.push(["good","Fee buffer looks comfortable (0.05+ SOL covers thousands of transactions)."]); }
+  else if (sol > 0){ reasons.push(["warn","Fee buffer is thin — a few busy days could drain it."]); }
+
+  const held = tokens.filter(t => t.uiAmount > 0);
+  const empty = tokens.filter(t => t.uiAmount === 0);
+  if (held.length > 0){ score += 10; reasons.push(["good","It holds " + held.length + " kind" + (held.length>1?"s":"") + " of tokens, not just SOL."]); }
+  if (empty.length >= 5){
+    score -= 10;
+    reasons.push(["warn", empty.length + " empty token accounts are locking up about " +
+      (empty.length*0.00204).toFixed(3) + " SOL in rent deposits that could be reclaimed."]);
+  } else if (empty.length > 0){
+    reasons.push(["warn", empty.length + " empty token account" + (empty.length>1?"s are":" is") +
+      " locking up a small rent deposit (~0.002 SOL each)."]);
+  }
+
+  if (sigs.length === 0){
+    score -= 10; reasons.push(["warn","No transactions found in recent history — this wallet looks unused or brand new."]);
+  } else {
+    const failed = sigs.filter(s => s.err).length;
+    const ratio = failed / sigs.length;
+    score += 10; reasons.push(["good","It has recent activity (" + sigs.length + " transactions in the latest window)."]);
+    if (ratio === 0){ score += 10; reasons.push(["good","None of the recent transactions failed. Clean driving."]); }
+    else if (ratio <= 0.2){ reasons.push(["warn", failed + " of " + sigs.length + " recent transactions failed — normal now and then, worth a glance."]); }
+    else { score -= 15; reasons.push(["bad", failed + " of " + sigs.length + " recent transactions failed. Something this wallet tries keeps not working."]); }
+  }
+  score = Math.max(0, Math.min(100, score));
+  const verdict = score >= 80 ? "Race-ready 🏎️" : score >= 60 ? "Running fine" :
+    score >= 40 ? "Needs a pit stop" : "In the garage 🔧";
+  return {score, verdict, reasons};
+}
+
+function tipsFor({lamports, tokens, sigs}){
+  const tips = [];
+  const sol = lamports / LAMPORTS;
+  const empty = tokens.filter(t => t.uiAmount === 0);
+  if (sol === 0) tips.push("Send a little SOL (even 0.01) before trying anything — without it, every transaction fails at the fee step.");
+  else if (sol < 0.05) tips.push("Top up the fee buffer toward 0.05 SOL so a busy week never leaves you stuck mid-transaction.");
+  if (empty.length >= 3) tips.push("Close the " + empty.length + " empty token accounts to reclaim ~" +
+    (empty.length*0.00204).toFixed(3) + " SOL of rent deposits back into the wallet.");
+  const unknown = tokens.filter(t => t.uiAmount > 0 && !KNOWN_MINTS[t.mint]);
+  if (unknown.length >= 3) tips.push(unknown.length + " held tokens aren't ones PitLane recognises. Unknown tokens sent to you for free are often spam or scams — never follow links in their names.");
+  const failed = sigs.filter(s => s.err).length;
+  if (sigs.length && failed / sigs.length > 0.2) tips.push("Many recent transactions failed. Failed transactions still cost a small fee — check what app is retrying before it drains the fee buffer.");
+  if (sigs.length === 0 && sol > 0) tips.push("This wallet holds funds but shows no recent activity. If it's yours, make sure you still have the recovery phrase somewhere safe and offline.");
+  if (tips.length === 0) tips.push("Nothing urgent. Keep the recovery phrase offline, and double-check addresses before sending — Solana transfers can't be undone.");
+  return tips.slice(0,3);
+}
+
+function render(addr, data){
+  const {lamports, tokens, tokensError, sigs} = data;
+  const {score, verdict, reasons} = scoreWallet(data);
+  const tips = tipsFor(data);
+  const held = tokens.filter(t => t.uiAmount > 0)
+    .sort((a,b) => b.uiAmount - a.uiAmount);
+  const emptyCount = tokens.length - held.length;
+  const failed = sigs.filter(s => s.err).length;
+  const last = sigs.length ? sigs[0].blockTime : null;
+
+  const tokenRows = held.slice(0,8).map(t => {
+    const name = KNOWN_MINTS[t.mint] || "Unknown token";
+    const amt = t.uiAmount.toLocaleString("en-US",{maximumFractionDigits:4});
+    return `<div class="row"><span>${esc(name)}<br><span class="addr">${esc(t.mint)}</span></span><strong>${esc(amt)}</strong></div>`;
+  }).join("");
+
+  $("out").innerHTML = `
+  <section class="card">
+    <div class="scorewrap">
+      <div class="score">${score}<small>/100</small></div>
+      <div>
+        <div class="verdict">${esc(verdict)}</div>
+        <div class="muted">Pit crew score — our simple health grade, explained below.</div>
+        <div class="addr">${esc(addr)}</div>
+      </div>
+    </div>
+    <ul>${reasons.map(([cls,txt]) =>
+      `<li><span class="${cls}">●</span> ${esc(txt)}</li>`).join("")}</ul>
+  </section>
+
+  <section class="card">
+    <h2>💰 Money in the tank</h2>
+    <p class="sub">SOL is Solana's main coin — it pays the network fee for every action,
+    like fuel. Balances are stored in "lamports", billionths of a SOL.</p>
+    <div class="big">${esc(fmtSol(lamports))}</div>
+    <p>${esc(humanBalance(lamports))}</p>
+    ${tokensError
+      ? `<p class="warn">Token holdings couldn't be loaded right now (${esc(tokensError)}).
+         The public RPC is busy — try again in a minute. SOL balance and activity above are still real.</p>`
+      : held.length
+        ? `<p>Plus <strong>${held.length}</strong> kind${held.length>1?"s":""} of tokens
+           (other coins that live inside this wallet):</p>${tokenRows}
+           ${held.length > 8 ? `<p class="muted">…and ${held.length-8} more kinds not shown.</p>` : ""}
+           ${emptyCount ? `<p class="muted">Also ${emptyCount} empty token account${emptyCount>1?"s":""} —
+             leftover boxes from tokens that are gone, each still holding a ~0.002 SOL rent deposit.</p>` : ""}`
+        : `<p>No tokens held${emptyCount ? `, just ${emptyCount} empty token account${emptyCount>1?"s":""} (leftover boxes holding small rent deposits)` : ""}.</p>`}
+  </section>
+
+  <section class="card">
+    <h2>🛣️ Recent driving</h2>
+    <p class="sub">A "transaction" is one recorded action — a send, a swap, a mint.
+    Failed ones still cost a tiny fee, like a toll for a trip that didn't happen.</p>
+    ${sigs.length
+      ? `<p>Last active <strong>${esc(ago(last))}</strong>.
+         ${sigs.length} transactions in the latest window we can see,
+         ${failed === 0 ? `<span class="good">none of them failed</span>` :
+           `<span class="${failed/sigs.length>0.2?"bad":"warn"}">${failed} failed</span>`}.</p>`
+      : `<p>No transactions found. Either this wallet is brand new, or it has never been used.</p>`}
+  </section>
+
+  <section class="card">
+    <h2>🔧 Pit crew tips</h2>
+    <ul>${tips.map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+    <p class="note">Want the raw explorer view? <a target="_blank" rel="noopener"
+      href="https://solscan.io/account/${esc(addr)}">Open this wallet on Solscan</a> —
+      then come back here when the jargon wins.</p>
+  </section>`;
+}
+
+async function check(addr){
+  const out = $("out"), btn = $("go");
+  if (!isValidAddress(addr)){
+    out.innerHTML = `<div class="error"><strong>That doesn't look like a Solana address.</strong>
+      <p>Solana addresses are 32–44 characters of letters and numbers (no 0, O, I, or l).
+      Check for a missing character or a stray space, then try again — or tap a demo wallet above.</p></div>`;
+    return;
+  }
+  btn.disabled = true; btn.textContent = "Checking…";
+  out.innerHTML = `<p class="loading">🏁 Rolling into the pit lane — reading the public chain…</p>`;
+  try{
+    const [bal, sigs] = await Promise.all([
+      rpc("getBalance", [addr]),
+      rpc("getSignaturesForAddress", [addr, {limit: 50}])
+    ]);
+    let tokens = [], tokensError = null;
+    try{
+      const res = await rpc("getTokenAccountsByOwner", [addr,
+        {programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"},
+        {encoding: "jsonParsed"}]);
+      tokens = (res.value || []).map(v => {
+        const info = v.account.data.parsed.info;
+        return {mint: info.mint, uiAmount: info.tokenAmount.uiAmount || 0};
+      });
+    }catch(e){ tokensError = e.message; }
+    render(addr, {lamports: bal.value, tokens, tokensError, sigs: sigs || []});
+    history.replaceState(null, "", "?a=" + encodeURIComponent(addr));
+  }catch(e){
+    out.innerHTML = `<div class="error"><strong>The public Solana RPC didn't answer.</strong>
+      <p>Free public endpoints get busy and rate-limit requests (${esc(e.message)}).
+      Wait a few seconds and press Check again — your address is fine, the road is just crowded.</p></div>`;
+  }finally{
+    btn.disabled = false; btn.textContent = "Check wallet";
+  }
+}
+
+$("form").addEventListener("submit", ev => {
+  ev.preventDefault();
+  check($("addr").value.trim());
+});
+document.querySelectorAll("[data-demo]").forEach(b =>
+  b.addEventListener("click", () => { $("addr").value = b.dataset.demo; check(b.dataset.demo); }));
+
+const preset = new URLSearchParams(location.search).get("a");
+if (preset){ $("addr").value = preset; check(preset.trim()); }
+</script>
+</body>
+</html>
